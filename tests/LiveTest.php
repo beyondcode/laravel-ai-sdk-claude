@@ -9,7 +9,7 @@ use Mpociot\ClaudeCode\Tests\Fixtures\WeatherTool;
 use function Laravel\Ai\agent;
 
 beforeEach(function () {
-    if (blank(getenv('CLAUDE_CODE_OAUTH_TOKEN'))) {
+    if (! getenv('CLAUDE_CODE_OAUTH_TOKEN')) {
         $this->markTestSkipped('Set CLAUDE_CODE_OAUTH_TOKEN to run tests against the Claude Code CLI.');
     }
 
