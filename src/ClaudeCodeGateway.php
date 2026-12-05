@@ -3,6 +3,7 @@
 namespace Mpociot\ClaudeCode;
 
 use Generator;
+use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\JsonSchema\JsonSchemaTypeFactory;
 use Illuminate\Support\Str;
 use Laravel\Ai\Contracts\Files\TranscribableAudio;
@@ -46,7 +47,9 @@ use Laravel\Ai\Streaming\Events\ToolCall as ToolCallEvent;
 use Laravel\Ai\ToolChoice;
 use Laravel\Ai\Tools\ToolNameResolver;
 use LogicException;
+use Mpociot\ClaudeCode\Events\TokenRejected;
 use Mpociot\ClaudeCode\Exceptions\ClaudeCodeException;
+use Mpociot\ClaudeCode\Exceptions\InvalidTokenException;
 
 class ClaudeCodeGateway implements Gateway
 {
@@ -57,6 +60,8 @@ class ClaudeCodeGateway implements Gateway
      * The message that asks Claude to continue once the tool results it asked for are in the history.
      */
     protected const CONTINUE_PROMPT = 'Continue.';
+
+    public function __construct(protected Dispatcher $events) {}
 
     /**
      * {@inheritdoc}
@@ -393,6 +398,15 @@ class ClaudeCodeGateway implements Gateway
 
         $message = (string) ($result['result'] ?? '') ?: implode(' ', (array) ($result['errors'] ?? [])) ?: 'Unknown error.';
         $status = (int) ($result['api_error_status'] ?? 0);
+
+        if ($status === 401) {
+            $exception = new InvalidTokenException($provider->name(), $message);
+
+            $this->events->dispatch(new TokenRejected($provider->name(), $exception));
+
+            throw $exception;
+        }
+
         $exception = new ClaudeCodeException('Claude Code Error: '.$message, $status);
 
         throw match (true) {

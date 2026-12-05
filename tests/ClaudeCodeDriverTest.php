@@ -1,9 +1,12 @@
 <?php
 
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\File;
 use Laravel\Ai\Exceptions\RateLimitedException;
 use Laravel\Ai\Messages\AssistantMessage;
 use Laravel\Ai\Messages\UserMessage;
+use Mpociot\ClaudeCode\Events\TokenRejected;
+use Mpociot\ClaudeCode\Exceptions\InvalidTokenException;
 use Mpociot\ClaudeCode\Tests\Fixtures\WeatherTool;
 
 use function Laravel\Ai\agent;
@@ -136,4 +139,22 @@ it('replaces an existing provider when its driver is swapped to claude-code', fu
         ->and($response->meta->provider)->toBe('anthropic')
         ->and(fakeClaudeInvocation(1)['environment']['CLAUDE_CODE_OAUTH_TOKEN'])->toBe('sk-ant-oat01-test-token')
         ->and(fakeClaudeInvocation(1)['arguments'])->toContain('sonnet');
+});
+
+it('reports a rejected token and fails over to the next provider', function () {
+    Event::fake([TokenRejected::class]);
+
+    config()->set('ai.providers.backup', ['driver' => 'claude-code']);
+
+    fakeClaudeOutput(1, [], ['is_error' => true, 'api_error_status' => 401, 'result' => 'Failed to authenticate. API Error: 401 OAuth token has expired.']);
+    fakeClaudeOutput(2, textMessageEvents('Hi from the backup!'), ['result' => 'Hi from the backup!']);
+
+    $response = agent()->prompt('Hello', provider: ['claude-code', 'backup']);
+
+    expect($response->text)->toBe('Hi from the backup!');
+
+    Event::assertDispatchedTimes(TokenRejected::class, 1);
+    Event::assertDispatched(TokenRejected::class, fn (TokenRejected $event): bool => $event->provider === 'claude-code'
+        && $event->exception instanceof InvalidTokenException
+        && str_contains($event->exception->getMessage(), 'OAuth token has expired'));
 });

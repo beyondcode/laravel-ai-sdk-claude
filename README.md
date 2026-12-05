@@ -86,6 +86,20 @@ When your subscription hits its usage limit, the driver throws the SDK's `RateLi
 $response = (new SalesCoach)->prompt('...', provider: ['claude-code', 'anthropic']);
 ```
 
+### Expired tokens
+
+Tokens from `claude setup-token` are valid for one year. When Claude rejects the token because it expired, was revoked, or is invalid, the driver throws `Mpociot\ClaudeCode\Exceptions\InvalidTokenException` and dispatches the `Mpociot\ClaudeCode\Events\TokenRejected` event. The exception is failoverable, so an agent with a fallback provider keeps working, and the event still fires, so you can be told to renew the token:
+
+```php
+use Illuminate\Support\Facades\Event;
+use Mpociot\ClaudeCode\Events\TokenRejected;
+
+Event::listen(function (TokenRejected $event) {
+    // $event->provider, $event->exception->getMessage()
+    Notification::route('mail', 'admin@example.com')->notify(new RenewClaudeToken);
+});
+```
+
 ### Effort
 
 Pass Claude Code's effort level through the agent's provider options:
