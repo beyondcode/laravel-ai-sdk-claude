@@ -1,0 +1,47 @@
+#!/usr/bin/env php
+<?php
+
+// Stands in for the Claude Code CLI: records how it was invoked, then prints the scripted output of this invocation.
+
+$directory = getenv('FAKE_CLAUDE_DIRECTORY');
+$invocation = count(glob($directory.'/invocation-*.json')) + 1;
+
+$argv = array_slice($_SERVER['argv'], 1);
+$option = fn (string $name): ?string => ($index = array_search($name, $argv, true)) === false ? null : $argv[$index + 1];
+
+$session = [];
+
+if (($sessionId = $option('--resume')) !== null) {
+    foreach (glob(getenv('CLAUDE_CONFIG_DIR').'/projects/*/'.$sessionId.'.jsonl') as $file) {
+        $session = array_map(fn (string $line): array => json_decode($line, true)['message'], file($file, FILE_IGNORE_NEW_LINES));
+    }
+}
+
+$stdin = [];
+
+while (($line = fgets(STDIN)) !== false) {
+    $stdin[] = $message = json_decode($line, true);
+
+    if ($message['type'] === 'user') {
+        break;
+    }
+}
+
+file_put_contents($directory.'/invocation-'.$invocation.'.json', json_encode([
+    'arguments' => $argv,
+    'working_directory' => getcwd(),
+    'system_prompt' => file_get_contents($option('--system-prompt-file')),
+    'session' => $session,
+    'stdin' => $stdin,
+    'environment' => [
+        'CLAUDE_CODE_OAUTH_TOKEN' => getenv('CLAUDE_CODE_OAUTH_TOKEN'),
+        'ANTHROPIC_API_KEY' => getenv('ANTHROPIC_API_KEY'),
+    ],
+]));
+
+echo file_get_contents($directory.'/output-'.$invocation.'.jsonl');
+
+// Like the CLI, wait for stdin to close; a turn that ends in a tool call waits until it is killed...
+while (fgets(STDIN) !== false) {
+    //
+}
