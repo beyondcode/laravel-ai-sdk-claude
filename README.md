@@ -111,6 +111,35 @@ public function providerOptions(Lab|string $provider): array
 }
 ```
 
+### Web search
+
+Add the SDK's `WebSearch` provider tool to let Claude search the web with Claude Code's built-in WebSearch tool:
+
+```php
+use Laravel\Ai\Providers\Tools\WebSearch;
+
+public function tools(): iterable
+{
+    return [
+        (new WebSearch)->max(3)->allow(['laravel.com', 'php.net']),
+    ];
+}
+```
+
+The CLI asks this package before each search, so `max()` and `allow()` are enforced: searches past the limit are denied, and the allowed domains replace any domains Claude picks itself. Claude Code cannot search from a location, so `location()` is ignored.
+
+Search progress streams as `ProviderToolEvent` events. The search results that Claude's answer links to are returned as citations, in `$response->meta->citations` and as `Citation` stream events.
+
+### Conversation titles
+
+When an agent that remembers conversations starts a new conversation, the Laravel AI SDK asks the same provider to write a title for it. With this driver, that is one more Claude Code CLI run per new conversation, which takes time and counts against your subscription's usage limits. To use the first words of the prompt as the title instead, add this to `config/ai.php`:
+
+```php
+'conversations' => [
+    'generate_title' => false,
+],
+```
+
 ### Configuration
 
 You can publish the config file with:
@@ -139,7 +168,7 @@ return [
 
 Each step of an agent run starts `claude --print` in stream-json mode:
 
-- The CLI runs in an empty, temporary config directory with Claude Code's built-in tools, skills, settings, and MCP servers turned off. It behaves like a plain model, not a coding agent with access to your server.
+- The CLI runs in an empty, temporary config directory with Claude Code's built-in tools, skills, settings, and MCP servers turned off, except WebSearch when your agent enables it. It behaves like a plain model, not a coding agent with access to your server.
 - `ANTHROPIC_API_KEY` and other credentials Claude Code would prefer are removed from the CLI's environment, so requests always use the subscription token.
 - Your agent's instructions replace Claude Code's system prompt. The conversation history is written to a temporary session that the CLI resumes.
 - Your tools are offered to Claude through the CLI's in-process MCP bridge. When Claude calls them, the step ends and the Laravel AI SDK runs them, as with any other provider.
@@ -148,7 +177,7 @@ Each step of an agent run starts `claude --print` in stream-json mode:
 
 - Only text generation is supported, not images, audio, transcription, or embeddings.
 - The CLI ignores `temperature`, `top_p`, and forced tool choices. `ToolChoice::none` is honored.
-- Provider tools such as `WebSearch` and `WebFetch` are not available yet.
+- `WebSearch` is the only supported provider tool. `WebFetch`, `FileSearch`, and other provider tools are not available yet.
 - Starting the CLI adds about a second to each step.
 - After tool results, the next step is started with a short "Continue." message, because the CLI needs a user message to start a turn.
 

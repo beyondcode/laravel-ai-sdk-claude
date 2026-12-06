@@ -2,6 +2,7 @@
 <?php
 
 // Stands in for the Claude Code CLI: records how it was invoked, then prints the scripted output of this invocation.
+// A turn whose output ends without a result line waits until it is killed, as the CLI does while it waits for tool results.
 
 $directory = getenv('FAKE_CLAUDE_DIRECTORY');
 $invocation = count(glob($directory.'/invocation-*.json')) + 1;
@@ -27,19 +28,80 @@ while (($line = fgets(STDIN)) !== false) {
     }
 }
 
-file_put_contents($directory.'/invocation-'.$invocation.'.json', json_encode([
-    'arguments' => $argv,
-    'working_directory' => getcwd(),
-    'system_prompt' => file_get_contents($option('--system-prompt-file')),
-    'session' => $session,
-    'stdin' => $stdin,
-    'environment' => [
-        'CLAUDE_CODE_OAUTH_TOKEN' => getenv('CLAUDE_CODE_OAUTH_TOKEN'),
-        'ANTHROPIC_API_KEY' => getenv('ANTHROPIC_API_KEY'),
-    ],
-]));
+// Like the CLI, connect to the in-process MCP server and list its tools, recording the answers...
+$mcp = [];
 
-echo file_get_contents($directory.'/output-'.$invocation.'.jsonl');
+if ($option('--mcp-config') !== null) {
+    foreach ([['method' => 'initialize', 'params' => ['protocolVersion' => '2025-11-25'], 'id' => 0], ['method' => 'notifications/initialized'], ['method' => 'tools/list', 'id' => 1]] as $index => $rpc) {
+        $requestId = 'fake-'.$index;
+
+        echo json_encode(['type' => 'control_request', 'request_id' => $requestId, 'request' => ['subtype' => 'mcp_message', 'server_name' => 'laravel', 'message' => ['jsonrpc' => '2.0', ...$rpc]]])."\n";
+
+        while (($line = fgets(STDIN)) !== false) {
+            $response = json_decode($line, true);
+
+            if (($response['response']['request_id'] ?? null) === $requestId) {
+                $mcp[$rpc['method']] = $response['response'];
+
+                break;
+            }
+        }
+    }
+}
+
+$permissions = [];
+
+$record = function () use ($directory, $invocation, $argv, $option, $session, $stdin, $mcp, &$permissions) {
+    file_put_contents($directory.'/invocation-'.$invocation.'.json', json_encode([
+        'pid' => getmypid(),
+        'arguments' => $argv,
+        'working_directory' => getcwd(),
+        'system_prompt' => file_get_contents($option('--system-prompt-file')),
+        'session' => $session,
+        'stdin' => $stdin,
+        'mcp' => $mcp,
+        'permissions' => $permissions,
+        'environment' => [
+            'CLAUDE_CODE_OAUTH_TOKEN' => getenv('CLAUDE_CODE_OAUTH_TOKEN'),
+            'ANTHROPIC_API_KEY' => getenv('ANTHROPIC_API_KEY'),
+        ],
+    ]));
+};
+
+$record();
+
+if (file_exists($error = $directory.'/error-'.$invocation.'.txt')) {
+    fwrite(STDERR, file_get_contents($error));
+
+    exit(1);
+}
+
+foreach (file($directory.'/output-'.$invocation.'.jsonl', FILE_IGNORE_NEW_LINES) as $index => $line) {
+    $permission = json_decode($line, true)['fake_permission'] ?? null;
+
+    if ($permission === null) {
+        echo $line."\n";
+
+        continue;
+    }
+
+    // Like the CLI with --permission-prompt-tool stdio, ask before using a tool, recording the answer...
+    $requestId = 'fake-permission-'.$index;
+
+    echo json_encode(['type' => 'control_request', 'request_id' => $requestId, 'request' => ['subtype' => 'can_use_tool', ...$permission]])."\n";
+
+    while (($response = fgets(STDIN)) !== false) {
+        $response = json_decode($response, true);
+
+        if (($response['response']['request_id'] ?? null) === $requestId) {
+            $permissions[] = $response['response'];
+
+            $record();
+
+            break;
+        }
+    }
+}
 
 // Like the CLI, wait for stdin to close; a turn that ends in a tool call waits until it is killed...
 while (fgets(STDIN) !== false) {

@@ -2,6 +2,9 @@
 
 use Laravel\Ai\Messages\AssistantMessage;
 use Laravel\Ai\Messages\UserMessage;
+use Laravel\Ai\Providers\Tools\WebSearch;
+use Laravel\Ai\Streaming\Events\Citation;
+use Laravel\Ai\Streaming\Events\ProviderToolEvent;
 use Laravel\Ai\Streaming\Events\TextDelta;
 use Laravel\Ai\Streaming\Events\ToolCall;
 use Mpociot\ClaudeCode\Tests\Fixtures\WeatherTool;
@@ -63,4 +66,19 @@ it('returns structured output', function () {
 
     expect($response['capital'])->toBe('Paris')
         ->and($response['population_millions'])->toBeNumeric();
+});
+
+it('searches the web with Claude Code\'s WebSearch tool', function () {
+    $events = collect(agent(
+        instructions: 'Search the web before you answer, and link your sources.',
+        tools: [(new WebSearch)->allow(['php.net'])->max(2)],
+    )->stream('What is the latest stable PHP release? Answer in one sentence.'));
+
+    $citations = Citation::combine($events->whereInstanceOf(Citation::class));
+    $searches = $events->whereInstanceOf(ProviderToolEvent::class);
+
+    expect($searches->pluck('status')->unique()->values()->all())->toBe(['started', 'completed', 'result_received'])
+        ->and($citations)->not->toBeEmpty()
+        ->and($citations->every(fn ($citation) => str_contains(parse_url($citation->url, PHP_URL_HOST), 'php.net')))->toBeTrue()
+        ->and(TextDelta::combine($events->whereInstanceOf(TextDelta::class)))->toContain('PHP');
 });

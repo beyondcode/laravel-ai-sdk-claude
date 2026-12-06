@@ -5,12 +5,14 @@ namespace Mpociot\ClaudeCode;
 use Generator;
 use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\JsonSchema\JsonSchemaTypeFactory;
+use Illuminate\JsonSchema\Types\Type;
 use Illuminate\Support\Str;
 use Laravel\Ai\Contracts\Files\TranscribableAudio;
 use Laravel\Ai\Contracts\Gateway\Gateway;
 use Laravel\Ai\Contracts\Providers\AudioProvider;
 use Laravel\Ai\Contracts\Providers\EmbeddingProvider;
 use Laravel\Ai\Contracts\Providers\ImageProvider;
+use Laravel\Ai\Contracts\Providers\SupportsWebSearch;
 use Laravel\Ai\Contracts\Providers\TextProvider;
 use Laravel\Ai\Contracts\Providers\TranscriptionProvider;
 use Laravel\Ai\Contracts\Tool;
@@ -27,15 +29,21 @@ use Laravel\Ai\Messages\MessageRole;
 use Laravel\Ai\Messages\ToolResultMessage;
 use Laravel\Ai\Messages\UserMessage;
 use Laravel\Ai\ObjectSchema;
+use Laravel\Ai\Providers\Tools\WebSearch;
 use Laravel\Ai\Responses\AudioResponse;
+use Laravel\Ai\Responses\Data\Citation;
 use Laravel\Ai\Responses\Data\FinishReason;
 use Laravel\Ai\Responses\Data\Meta;
+use Laravel\Ai\Responses\Data\ProviderToolCall;
 use Laravel\Ai\Responses\Data\TextUsage;
 use Laravel\Ai\Responses\Data\ToolCall;
 use Laravel\Ai\Responses\Data\ToolResult;
+use Laravel\Ai\Responses\Data\UrlCitation;
 use Laravel\Ai\Responses\EmbeddingsResponse;
 use Laravel\Ai\Responses\ImageResponse;
 use Laravel\Ai\Responses\TranscriptionResponse;
+use Laravel\Ai\Streaming\Events\Citation as CitationEvent;
+use Laravel\Ai\Streaming\Events\ProviderToolEvent;
 use Laravel\Ai\Streaming\Events\ReasoningDelta;
 use Laravel\Ai\Streaming\Events\ReasoningEnd;
 use Laravel\Ai\Streaming\Events\ReasoningStart;
@@ -110,6 +118,9 @@ class ClaudeCodeGateway implements Gateway
      * The step ends as soon as Claude finishes a message that calls the application's tools, so the
      * Laravel AI SDK can run them, ask for approval, and send their results with the next step.
      *
+     * @param  array<int, Message|array<string, mixed>>  $messages
+     * @param  array<int, mixed>  $tools
+     * @param  array<string, Type>|null  $schema
      * @return Generator<int, mixed, mixed, StepResponse>
      */
     protected function step(
@@ -134,9 +145,12 @@ class ClaudeCodeGateway implements Gateway
             filled($schema) ? (new ObjectSchema($schema))->toSchema() : null,
             $timeout,
             $this->argumentsFor($provider, $options),
+            $this->webSearchOptions($provider, $tools, $options),
         );
 
         $messageId = $this->generateEventId();
+        $searches = [];
+        $afterSearch = false;
         $responseModel = $model;
         $text = '';
         $reasoning = '';
@@ -157,6 +171,19 @@ class ClaudeCodeGateway implements Gateway
                 $structured = $message['structured_output'] ?? $structured;
 
                 break;
+            }
+
+            // The CLI runs web searches itself and reports each result as a tool result message...
+            if (($message['type'] ?? null) === 'user' && blank($message['parent_tool_use_id'] ?? null)) {
+                $searchId = $message['message']['content'][0]['tool_use_id'] ?? null;
+
+                if (isset($searches[$searchId]) && is_array($message['tool_use_result'] ?? null)) {
+                    $searches[$searchId]['result'] = $message['tool_use_result'];
+
+                    yield (new ProviderToolEvent($this->generateEventId(), $searchId, 'web_search', $message['tool_use_result'], 'result_received', time(), provider: $provider->name()))->withInvocationId($invocationId);
+                }
+
+                continue;
             }
 
             if (($message['type'] ?? null) !== 'stream_event' || filled($message['parent_tool_use_id'] ?? null)) {
@@ -180,6 +207,8 @@ class ClaudeCodeGateway implements Gateway
 
                 if ($this->isApplicationTool($block)) {
                     yield from $this->toolInputStart($invocationId, $block['id'] ?? null, $this->toolName($block));
+                } elseif (($block['type'] ?? null) === 'tool_use' && ($block['name'] ?? null) === 'WebSearch') {
+                    yield (new ProviderToolEvent($this->generateEventId(), $block['id'] ?? '', 'web_search', [], 'started', time(), provider: $provider->name()))->withInvocationId($invocationId);
                 }
             } elseif ($type === 'content_block_delta') {
                 $delta = $event['delta'] ?? [];
@@ -191,9 +220,15 @@ class ClaudeCodeGateway implements Gateway
                         yield (new TextStart($this->generateEventId(), $messageId, time()))->withInvocationId($invocationId);
                     }
 
-                    $text .= $delta['text'];
+                    // Text Claude writes after a search continues the same answer, so it starts a new paragraph...
+                    $textDelta = $afterSearch && $text !== '' && ! str_ends_with($text, "\n") && ! str_starts_with($delta['text'], "\n")
+                        ? "\n\n".$delta['text']
+                        : $delta['text'];
 
-                    yield (new TextDelta($this->generateEventId(), $messageId, $delta['text'], time()))->withInvocationId($invocationId);
+                    $afterSearch = false;
+                    $text .= $textDelta;
+
+                    yield (new TextDelta($this->generateEventId(), $messageId, $textDelta, time()))->withInvocationId($invocationId);
                 } elseif (($delta['type'] ?? null) === 'thinking_delta' && ($delta['thinking'] ?? '') !== '') {
                     if ($reasoningId === null) {
                         $reasoningId = $this->generateEventId();
@@ -227,6 +262,11 @@ class ClaudeCodeGateway implements Gateway
                         yield (new ToolCallEvent($this->generateEventId(), $toolCall, time()))->withInvocationId($invocationId);
                     } elseif (($block['name'] ?? null) === 'StructuredOutput') {
                         $structured = $input;
+                    } elseif (($block['name'] ?? null) === 'WebSearch') {
+                        $searches[$block['id']] = ['input' => $input, 'result' => null];
+                        $afterSearch = true;
+
+                        yield (new ProviderToolEvent($this->generateEventId(), $block['id'], 'web_search', $input, 'completed', time(), provider: $provider->name()))->withInvocationId($invocationId);
                     }
                 }
 
@@ -242,6 +282,12 @@ class ClaudeCodeGateway implements Gateway
         // Releasing the generator stops the CLI, which is still waiting for the tool results...
         unset($output);
 
+        $citations = $this->citedSearchResults($searches, $text);
+
+        foreach ($citations as $citation) {
+            yield (new CitationEvent($this->generateEventId(), $messageId, $citation, time()))->withInvocationId($invocationId);
+        }
+
         if ($textStarted) {
             yield (new TextEnd($this->generateEventId(), $messageId, time()))->withInvocationId($invocationId);
         }
@@ -251,10 +297,51 @@ class ClaudeCodeGateway implements Gateway
             toolCalls: $toolCalls,
             finishReason: $toolCalls !== [] ? FinishReason::ToolCalls : $this->finishReason($stopReason),
             usage: $usage,
-            meta: new Meta($provider->name(), $responseModel),
+            meta: new Meta($provider->name(), $responseModel, collect($citations)),
             structured: $structured,
             reasoning: $reasoning,
+            providerToolCalls: array_map(
+                fn (string $id, array $search): ProviderToolCall => new ProviderToolCall($id, 'web_search', $search),
+                array_keys($searches),
+                array_values($searches),
+            ),
         );
+    }
+
+    /**
+     * Get the search results the given answer links to, in the order the searches returned them.
+     *
+     * @param  array<string, array{input: array<string, mixed>, result: array<string, mixed>|null}>  $searches
+     * @return array<int, Citation>
+     */
+    protected function citedSearchResults(array $searches, string $text): array
+    {
+        return collect($searches)
+            ->flatMap(fn (array $search): array => $search['result']['results'] ?? [])
+            ->filter(fn (mixed $result): bool => is_array($result))
+            ->flatMap(fn (array $result): array => $result['content'] ?? [])
+            ->filter(fn (mixed $link): bool => is_array($link) && filled($link['url'] ?? null) && str_contains($text, $link['url']))
+            ->unique('url')
+            ->map(fn (array $link): UrlCitation => new UrlCitation($link['url'], $link['title'] ?? null))
+            ->values()
+            ->all();
+    }
+
+    /**
+     * Get the options of the web search the agent enabled, or null when Claude may not search the web.
+     *
+     * @param  array<int, mixed>  $tools
+     * @return array<string, mixed>|null
+     */
+    protected function webSearchOptions(TextProvider $provider, array $tools, ?TextGenerationOptions $options): ?array
+    {
+        $search = collect($tools)->first(fn (mixed $tool): bool => $tool instanceof WebSearch);
+
+        if (! $search instanceof WebSearch || ! $provider instanceof SupportsWebSearch || $options?->toolChoice?->mode === ToolChoice::none) {
+            return null;
+        }
+
+        return $provider->webSearchToolOptions($search);
     }
 
     /**

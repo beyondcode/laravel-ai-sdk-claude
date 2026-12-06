@@ -3,13 +3,26 @@
 namespace Mpociot\ClaudeCode\Tests\Fixtures;
 
 use Illuminate\Contracts\JsonSchema\JsonSchema;
+use Laravel\Ai\Approvals\Approval;
+use Laravel\Ai\Concerns\InteractsWithApprovals;
+use Laravel\Ai\Contracts\Approvable;
 use Laravel\Ai\Contracts\Tool;
 use Laravel\Ai\Tools\Request;
 
-class WeatherTool implements Tool
+class WeatherTool implements Approvable, Tool
 {
+    use InteractsWithApprovals;
+
     /** @var array<int, string> */
     public array $cities = [];
+
+    /**
+     * Run without approval unless a test calls requireApproval().
+     */
+    protected function needsApproval(Request $request): Approval|bool
+    {
+        return false;
+    }
 
     public function description(): string
     {

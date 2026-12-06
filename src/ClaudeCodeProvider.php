@@ -2,17 +2,32 @@
 
 namespace Mpociot\ClaudeCode;
 
+use Laravel\Ai\Contracts\Providers\SupportsWebSearch;
 use Laravel\Ai\Contracts\Providers\TextProvider;
 use Laravel\Ai\Providers\Concerns\GeneratesText;
 use Laravel\Ai\Providers\Concerns\HasTextGateway;
 use Laravel\Ai\Providers\Concerns\StreamsText;
 use Laravel\Ai\Providers\Provider;
+use Laravel\Ai\Providers\Tools\WebSearch;
 
-class ClaudeCodeProvider extends Provider implements TextProvider
+class ClaudeCodeProvider extends Provider implements SupportsWebSearch, TextProvider
 {
     use GeneratesText;
     use HasTextGateway;
     use StreamsText;
+
+    /**
+     * Get the options of Claude Code's built-in WebSearch tool. The CLI cannot search from a location.
+     *
+     * @return array{max_uses?: int, allowed_domains?: array<int, string>}
+     */
+    public function webSearchToolOptions(WebSearch $search): array
+    {
+        return array_filter([
+            'max_uses' => $search->maxSearches,
+            'allowed_domains' => $search->allowedDomains === [] ? null : $search->allowedDomains,
+        ]);
+    }
 
     /**
      * Get the credentials for the underlying AI provider.

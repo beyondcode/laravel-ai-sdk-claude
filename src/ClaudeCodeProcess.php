@@ -50,6 +50,7 @@ class ClaudeCodeProcess
      * @param  array<int, array<string, mixed>>  $prompt  The content blocks of the user message that starts the turn.
      * @param  array<int, array{name: string, description: string, inputSchema: array<string, mixed>}>  $tools
      * @param  array<string, mixed>|null  $schema  The JSON schema the final answer must follow.
+     * @param  array{allowed_domains?: array<int, string>, max_uses?: int}|null  $webSearch  Enables Claude Code's WebSearch tool, limited by these options.
      * @param  array<int, string>  $arguments  Additional CLI arguments.
      * @return Generator<int, array<string, mixed>>
      *
@@ -64,6 +65,7 @@ class ClaudeCodeProcess
         ?array $schema = null,
         ?int $timeout = null,
         array $arguments = [],
+        ?array $webSearch = null,
     ): Generator {
         $directory = $this->makeTemporaryDirectory();
         $input = new InputStream;
@@ -79,9 +81,11 @@ class ClaudeCodeProcess
                 '--output-format', 'stream-json',
                 '--verbose',
                 '--include-partial-messages',
+                // The CLI omits the text of Claude's thinking unless it is asked for summaries...
+                '--thinking-display', 'summarized',
                 '--model', $model,
                 '--system-prompt-file', $directory.'/system-prompt.txt',
-                '--tools', '',
+                '--tools', $webSearch === null ? '' : 'WebSearch',
                 '--setting-sources', '',
                 '--strict-mcp-config',
                 '--disable-slash-commands',
@@ -90,6 +94,11 @@ class ClaudeCodeProcess
 
             if ($history !== []) {
                 array_push($command, '--resume', $this->writeSession($directory, $history));
+            }
+
+            // Each web search then asks this process for permission, which enforces the search options...
+            if ($webSearch !== null) {
+                array_push($command, '--permission-prompt-tool', 'stdio');
             }
 
             if ($tools !== []) {
@@ -120,6 +129,7 @@ class ClaudeCodeProcess
             $buffer = '';
             $errorOutput = '';
             $finished = false;
+            $searches = 0;
 
             foreach ($process->getIterator() as $type => $chunk) {
                 if ($type === Process::ERR) {
@@ -139,7 +149,11 @@ class ClaudeCodeProcess
                     }
 
                     if (($message['type'] ?? null) === 'control_request') {
-                        $this->answer($input, $message, $tools);
+                        if (($message['request']['subtype'] ?? null) === 'can_use_tool') {
+                            $this->answerPermissionRequest($input, $message, $webSearch, $searches);
+                        } else {
+                            $this->answer($input, $message, $tools);
+                        }
 
                         continue;
                     }
@@ -214,6 +228,41 @@ class ClaudeCodeProcess
         File::put($projectDirectory.'/'.$sessionId.'.jsonl', implode("\n", $lines)."\n");
 
         return $sessionId;
+    }
+
+    /**
+     * Allow a web search within the given options, and deny any other tool the CLI asks to use.
+     *
+     * @param  array<string, mixed>  $message
+     * @param  array{allowed_domains?: array<int, string>, max_uses?: int}|null  $webSearch
+     */
+    protected function answerPermissionRequest(InputStream $input, array $message, ?array $webSearch, int &$searches): void
+    {
+        $request = $message['request'];
+        $toolInput = (array) ($request['input'] ?? []);
+
+        $denial = match (true) {
+            ($request['tool_name'] ?? null) !== 'WebSearch' || $webSearch === null => 'This tool is not available.',
+            isset($webSearch['max_uses']) && $searches >= $webSearch['max_uses'] => "The limit of {$webSearch['max_uses']} web searches has been reached. Answer with the results you have.",
+            default => null,
+        };
+
+        if ($denial === null) {
+            $searches++;
+
+            // The CLI rejects a search that sets both lists, so the application's allow list replaces any block list Claude chose...
+            if (($allowedDomains = $webSearch['allowed_domains'] ?? []) !== []) {
+                $toolInput = [...array_diff_key($toolInput, ['blocked_domains' => true]), 'allowed_domains' => $allowedDomains];
+            }
+        }
+
+        $this->send($input, ['type' => 'control_response', 'response' => [
+            'subtype' => 'success',
+            'request_id' => $message['request_id'] ?? null,
+            'response' => $denial === null
+                ? ['behavior' => 'allow', 'updatedInput' => (object) $toolInput]
+                : ['behavior' => 'deny', 'message' => $denial],
+        ]]);
     }
 
     /**
