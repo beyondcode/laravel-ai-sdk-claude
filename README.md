@@ -126,7 +126,15 @@ public function tools(): iterable
 }
 ```
 
-The CLI asks this package before each search, so `max()` and `allow()` are enforced: searches past the limit are denied, and the allowed domains replace any domains Claude picks itself. Claude Code cannot search from a location, so `location()` is ignored.
+No option is required. A plain `new WebSearch` lets Claude search any domain, and this package sets no limit on the number of searches.
+
+| Option | Constructor argument | Default | Effect with this driver |
+| --- | --- | --- | --- |
+| `max(int $max)` | `maxSearches: ?int` | `null`, no limit | Claude may run at most this many searches per step. Further searches are denied, and Claude answers with the results it has. A step ends when Claude calls your own tools, so the count starts again after they run. |
+| `allow(array $domains)` | `allowedDomains: array` | `[]`, all domains | Searches return results from these domains and their subdomains only, such as `www.php.net` for `php.net`. They replace any domains Claude picks itself. |
+| `location(?string $city, ?string $region, ?string $country)` | none | no location | Ignored, because Claude Code cannot search from a location. |
+
+The CLI asks this package for permission before each search, which is how `max()` and `allow()` are enforced.
 
 Search progress streams as `ProviderToolEvent` events. The search results that Claude's answer links to are returned as citations, in `$response->meta->citations` and as `Citation` stream events.
 
