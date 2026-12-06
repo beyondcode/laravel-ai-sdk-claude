@@ -1,8 +1,8 @@
 # Use your Claude Code subscription with the Laravel AI SDK
 
-[![Latest Version on Packagist](https://img.shields.io/packagist/v/mpociot/laravel-ai-sdk-claude.svg?style=flat-square)](https://packagist.org/packages/mpociot/laravel-ai-sdk-claude)
-[![GitHub Tests Action Status](https://img.shields.io/github/actions/workflow/status/mpociot/laravel-ai-sdk-claude/run-tests.yml?branch=main&label=tests&style=flat-square)](https://github.com/mpociot/laravel-ai-sdk-claude/actions?query=workflow%3Arun-tests+branch%3Amain)
-[![Total Downloads](https://img.shields.io/packagist/dt/mpociot/laravel-ai-sdk-claude.svg?style=flat-square)](https://packagist.org/packages/mpociot/laravel-ai-sdk-claude)
+[![Latest Version on Packagist](https://img.shields.io/packagist/v/beyondcode/laravel-ai-sdk-claude.svg?style=flat-square)](https://packagist.org/packages/beyondcode/laravel-ai-sdk-claude)
+[![GitHub Tests Action Status](https://img.shields.io/github/actions/workflow/status/beyondcode/laravel-ai-sdk-claude/run-tests.yml?branch=main&label=tests&style=flat-square)](https://github.com/beyondcode/laravel-ai-sdk-claude/actions?query=workflow%3Arun-tests+branch%3Amain)
+[![Total Downloads](https://img.shields.io/packagist/dt/beyondcode/laravel-ai-sdk-claude.svg?style=flat-square)](https://packagist.org/packages/beyondcode/laravel-ai-sdk-claude)
 
 This package adds a `claude-code` driver to the [Laravel AI SDK](https://github.com/laravel/ai). Instead of calling the Anthropic HTTP API with an API key, the driver runs every request through the [Claude Code](https://code.claude.com) CLI, authenticated with the token from `claude setup-token`. Usage counts against your Claude Pro, Max, Team, or Enterprise subscription.
 
@@ -25,7 +25,7 @@ $response = (new SalesCoach)->prompt('Analyze this sales transcript...');
 Install the package via composer:
 
 ```bash
-composer require mpociot/laravel-ai-sdk-claude
+composer require beyondcode/laravel-ai-sdk-claude
 ```
 
 Generate a long-lived token for your subscription. The command opens a browser to authorize and prints the token:
@@ -88,11 +88,11 @@ $response = (new SalesCoach)->prompt('...', provider: ['claude-code', 'anthropic
 
 ### Expired tokens
 
-Tokens from `claude setup-token` are valid for one year. When Claude rejects the token because it expired, was revoked, or is invalid, the driver throws `Mpociot\ClaudeCode\Exceptions\InvalidTokenException` and dispatches the `Mpociot\ClaudeCode\Events\TokenRejected` event. The exception is failoverable, so an agent with a fallback provider keeps working, and the event still fires, so you can be told to renew the token:
+Tokens from `claude setup-token` are valid for one year. When Claude rejects the token because it expired, was revoked, or is invalid, the driver throws `BeyondCode\ClaudeCode\Exceptions\InvalidTokenException` and dispatches the `BeyondCode\ClaudeCode\Events\TokenRejected` event. The exception is failoverable, so an agent with a fallback provider keeps working, and the event still fires, so you can be told to renew the token:
 
 ```php
 use Illuminate\Support\Facades\Event;
-use Mpociot\ClaudeCode\Events\TokenRejected;
+use BeyondCode\ClaudeCode\Events\TokenRejected;
 
 Event::listen(function (TokenRejected $event) {
     // $event->provider, $event->exception->getMessage()

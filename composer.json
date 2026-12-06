@@ -1,19 +1,20 @@
 {
-    "name": "mpociot/laravel-ai-sdk-claude",
+    "name": "beyondcode/laravel-ai-sdk-claude",
     "description": "Use your Claude Code subscription with the Laravel AI SDK",
     "keywords": [
-        "Marcel Pociot",
+        "beyondcode",
         "laravel",
         "ai",
         "claude",
         "claude-code",
         "laravel-ai-sdk-claude"
     ],
-    "homepage": "https://github.com/mpociot/laravel-ai-sdk-claude",
+    "homepage": "https://github.com/beyondcode/laravel-ai-sdk-claude",
     "license": "MIT",
     "authors": [
         {
             "name": "Marcel Pociot",
+            "homepage": "https://beyondco.de",
             "role": "Developer"
         }
     ],
@@ -38,12 +39,12 @@
     },
     "autoload": {
         "psr-4": {
-            "Mpociot\\ClaudeCode\\": "src/"
+            "BeyondCode\\ClaudeCode\\": "src/"
         }
     },
     "autoload-dev": {
         "psr-4": {
-            "Mpociot\\ClaudeCode\\Tests\\": "tests/"
+            "BeyondCode\\ClaudeCode\\Tests\\": "tests/"
         }
     },
     "scripts": {
@@ -64,7 +65,7 @@
     "extra": {
         "laravel": {
             "providers": [
-                "Mpociot\\ClaudeCode\\ClaudeCodeServiceProvider"
+                "BeyondCode\\ClaudeCode\\ClaudeCodeServiceProvider"
             ]
         }
     },

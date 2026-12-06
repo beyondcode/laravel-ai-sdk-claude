@@ -1,11 +1,11 @@
 <?php
 
-namespace Mpociot\ClaudeCode;
+namespace BeyondCode\ClaudeCode;
 
+use BeyondCode\ClaudeCode\Exceptions\ClaudeCodeException;
 use Generator;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
-use Mpociot\ClaudeCode\Exceptions\ClaudeCodeException;
 use Symfony\Component\Process\Exception\ProcessTimedOutException;
 use Symfony\Component\Process\InputStream;
 use Symfony\Component\Process\Process;

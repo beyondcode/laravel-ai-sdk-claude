@@ -1,9 +1,9 @@
 <?php
 
-namespace Mpociot\ClaudeCode\Tests;
+namespace BeyondCode\ClaudeCode\Tests;
 
+use BeyondCode\ClaudeCode\ClaudeCodeServiceProvider;
 use Laravel\Ai\AiServiceProvider;
-use Mpociot\ClaudeCode\ClaudeCodeServiceProvider;
 use Orchestra\Testbench\TestCase as Orchestra;
 
 class TestCase extends Orchestra

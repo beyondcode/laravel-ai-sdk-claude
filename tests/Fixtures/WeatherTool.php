@@ -1,6 +1,6 @@
 <?php
 
-namespace Mpociot\ClaudeCode\Tests\Fixtures;
+namespace BeyondCode\ClaudeCode\Tests\Fixtures;
 
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Ai\Approvals\Approval;

@@ -1,5 +1,6 @@
 <?php
 
+use BeyondCode\ClaudeCode\Tests\Fixtures\WeatherTool;
 use Laravel\Ai\Messages\AssistantMessage;
 use Laravel\Ai\Messages\UserMessage;
 use Laravel\Ai\Providers\Tools\WebSearch;
@@ -7,7 +8,6 @@ use Laravel\Ai\Streaming\Events\Citation;
 use Laravel\Ai\Streaming\Events\ProviderToolEvent;
 use Laravel\Ai\Streaming\Events\TextDelta;
 use Laravel\Ai\Streaming\Events\ToolCall;
-use Mpociot\ClaudeCode\Tests\Fixtures\WeatherTool;
 
 use function Laravel\Ai\agent;
 

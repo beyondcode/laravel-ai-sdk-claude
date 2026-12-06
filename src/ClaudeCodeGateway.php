@@ -1,7 +1,10 @@
 <?php
 
-namespace Mpociot\ClaudeCode;
+namespace BeyondCode\ClaudeCode;
 
+use BeyondCode\ClaudeCode\Events\TokenRejected;
+use BeyondCode\ClaudeCode\Exceptions\ClaudeCodeException;
+use BeyondCode\ClaudeCode\Exceptions\InvalidTokenException;
 use Generator;
 use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\JsonSchema\JsonSchemaTypeFactory;
@@ -55,9 +58,6 @@ use Laravel\Ai\Streaming\Events\ToolCall as ToolCallEvent;
 use Laravel\Ai\ToolChoice;
 use Laravel\Ai\Tools\ToolNameResolver;
 use LogicException;
-use Mpociot\ClaudeCode\Events\TokenRejected;
-use Mpociot\ClaudeCode\Exceptions\ClaudeCodeException;
-use Mpociot\ClaudeCode\Exceptions\InvalidTokenException;
 
 class ClaudeCodeGateway implements Gateway
 {

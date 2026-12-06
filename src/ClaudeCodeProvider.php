@@ -1,6 +1,6 @@
 <?php
 
-namespace Mpociot\ClaudeCode;
+namespace BeyondCode\ClaudeCode;
 
 use Laravel\Ai\Contracts\Providers\SupportsWebSearch;
 use Laravel\Ai\Contracts\Providers\TextProvider;

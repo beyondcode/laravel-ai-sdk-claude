@@ -1,6 +1,6 @@
 <?php
 
-namespace Mpociot\ClaudeCode;
+namespace BeyondCode\ClaudeCode;
 
 use Illuminate\Contracts\Events\Dispatcher;
 use Laravel\Ai\AiManager;

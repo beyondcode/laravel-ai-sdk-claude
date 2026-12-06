@@ -1,6 +1,6 @@
 <?php
 
-namespace Mpociot\ClaudeCode\Exceptions;
+namespace BeyondCode\ClaudeCode\Exceptions;
 
 use Laravel\Ai\Exceptions\FailoverableException;
 

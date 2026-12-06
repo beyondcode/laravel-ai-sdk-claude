@@ -1,6 +1,6 @@
 <?php
 
-namespace Mpociot\ClaudeCode\Tests\Fixtures;
+namespace BeyondCode\ClaudeCode\Tests\Fixtures;
 
 use Laravel\Ai\Concerns\RemembersConversations;
 use Laravel\Ai\Contracts\Agent;
