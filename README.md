@@ -6,6 +6,9 @@
 
 This package adds a `claude-code` driver to the [Laravel AI SDK](https://github.com/laravel/ai). Instead of calling the Anthropic HTTP API with an API key, the driver runs every request through the [Claude Code](https://code.claude.com) CLI, authenticated with the token from `claude setup-token`. Usage counts against your Claude Pro, Max, Team, or Enterprise subscription.
 
+> [!NOTE]
+> This package never sends requests to Anthropic itself. It runs the official, unmodified Claude Code CLI (`claude -p`), which signs in with your own token. Anthropic's support article [Use the Claude Agent SDK with your Claude plan](https://support.claude.com/en/articles/15036540-use-the-claude-agent-sdk-with-your-claude-plan) confirms that `claude -p` and third-party apps draw from your subscription limits. It is meant for personal use; see [Usage policy](#usage-policy).
+
 Your agents stay as they are. Instructions, conversation history, tools, tool approvals, middleware, streaming, structured output, and attachments all work the same way.
 
 ```php
@@ -189,7 +192,11 @@ Each step of an agent run starts `claude --print` in stream-json mode:
 - Starting the CLI adds about a second to each step.
 - After tool results, the next step is started with a short "Continue." message, because the CLI needs a user message to start a turn.
 
-Make sure your use of your subscription complies with Anthropic's terms.
+## Usage policy
+
+This package is meant for personal use: your own projects and experiments, running on your own Claude subscription. For commercial use, such as an app that serves other people, use the Laravel AI SDK's `anthropic` driver with an Anthropic API key instead. Anthropic does not allow developers to route requests through subscription credentials on behalf of their users.
+
+See Anthropic's [Claude Code usage policy](https://code.claude.com/docs/en/legal-and-compliance#authentication-and-credential-use) and [Consumer Terms](https://www.anthropic.com/legal/consumer-terms).
 
 ## Testing
 
